@@ -157,7 +157,7 @@ class MainWindow(QMainWindow):
         if "raw" in self.afm_stack.processed:
             # raw frames (unfiltered)
             self._frames = self.afm_stack.processed["raw"]
-            # processed / “flat” frames
+            # processed / "flat" frames
             self._flat = self.afm_stack.data.copy()
             # start in processed view by default
             self._show_flat = True
@@ -342,6 +342,129 @@ class MainWindow(QMainWindow):
         right_tabs.setMinimumWidth(250)
         right_tabs.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
 
+        # ── File Tab ───────────────────────────────────────────────────────
+        file_tab = QWidget()
+        file_layout = QVBoxLayout(file_tab)
+        file_layout.setContentsMargins(10, 10, 10, 10)
+
+        # File operations group
+        file_ops_group = QGroupBox("File Operations")
+        file_ops_layout = QVBoxLayout()
+        file_ops_layout.setContentsMargins(10, 25, 10, 10)
+
+        # Open file button
+        self.open_file_btn = QPushButton("📂 Open File...")
+        self.open_file_btn.setToolTip("Open a new AFM image stack (NPZ, TIFF, HDF5)")
+        self.open_file_btn.setFixedHeight(35)
+        
+        # Add a spacer and exit button
+        file_ops_layout.addWidget(self.open_file_btn)
+        file_ops_layout.addStretch()
+        
+        # Exit button at bottom
+        self.exit_btn = QPushButton("🚪 Exit")
+        self.exit_btn.setToolTip("Exit the application")
+        self.exit_btn.setFixedHeight(35)
+        file_ops_layout.addWidget(self.exit_btn)
+        
+        file_ops_group.setLayout(file_ops_layout)
+
+        # File info group
+        file_info_group = QGroupBox("Current File Info")
+        file_info_layout = QVBoxLayout()
+        file_info_layout.setContentsMargins(10, 25, 10, 10)
+
+        self.file_info_label = QLabel("No file loaded")
+        self.file_info_label.setWordWrap(True)
+        self.file_info_label.setStyleSheet("color: #888; font-size: 10pt;")
+
+        # Add some file statistics
+        self.file_stats_label = QLabel("")
+        self.file_stats_label.setStyleSheet("color: #666; font-size: 9pt;")
+
+        file_info_layout.addWidget(self.file_info_label)
+        file_info_layout.addWidget(self.file_stats_label)
+        file_info_group.setLayout(file_info_layout)
+
+        file_layout.addWidget(file_ops_group)
+        file_layout.addWidget(file_info_group)
+        file_layout.addStretch()
+
+        right_tabs.addTab(file_tab, "File")
+
+        # ── Pipeline Tab ───────────────────────────────────────────────────────
+        pipeline_tab = QWidget()
+        pipeline_layout = QVBoxLayout(pipeline_tab)
+        pipeline_layout.setContentsMargins(10, 10, 10, 10)
+
+        # Pipeline controls group
+        pipeline_group = QGroupBox("Processing Pipeline")
+        pipeline_controls_layout = QVBoxLayout()
+        pipeline_controls_layout.setContentsMargins(10, 25, 10, 10)
+
+        # Add pipeline description
+        pipeline_label = QLabel(
+            "Configure the image processing pipeline.\n"
+            "Filters will be applied in the order shown below."
+        )
+        pipeline_label.setWordWrap(True)
+        pipeline_label.setStyleSheet("color: #aaa; font-size: 10pt;")
+        pipeline_controls_layout.addWidget(pipeline_label)
+
+        pipeline_controls_layout.addSpacing(10)
+
+        # Placeholder for pipeline steps
+        self.pipeline_steps_label = QLabel("No pipeline steps configured")
+        self.pipeline_steps_label.setStyleSheet("color: #666; font-style: italic;")
+        pipeline_controls_layout.addWidget(self.pipeline_steps_label)
+
+        pipeline_controls_layout.addSpacing(10)
+
+        # Add step button (placeholder)
+        add_step_btn = QPushButton("➕ Add Filter Step")
+        add_step_btn.setToolTip("Add a new filter to the pipeline")
+        add_step_btn.setFixedHeight(30)
+        pipeline_controls_layout.addWidget(add_step_btn)
+
+        # Remove step button (placeholder)
+        remove_step_btn = QPushButton("➖ Remove Selected Step")
+        remove_step_btn.setToolTip("Remove the selected filter from the pipeline")
+        remove_step_btn.setFixedHeight(30)
+        pipeline_controls_layout.addWidget(remove_step_btn)
+
+        pipeline_controls_layout.addSpacing(10)
+
+        # Apply pipeline button
+        apply_pipeline_btn = QPushButton("▶ Apply Pipeline")
+        apply_pipeline_btn.setToolTip("Apply all filters in the pipeline")
+        apply_pipeline_btn.setFixedHeight(35)
+        apply_pipeline_btn.setStyleSheet("font-weight: bold;")
+        pipeline_controls_layout.addWidget(apply_pipeline_btn)
+
+        pipeline_group.setLayout(pipeline_controls_layout)
+
+        # Pipeline info group
+        pipeline_info_group = QGroupBox("Pipeline Status")
+        pipeline_info_layout = QVBoxLayout()
+        pipeline_info_layout.setContentsMargins(10, 25, 10, 10)
+
+        self.pipeline_status_label = QLabel("Pipeline not applied")
+        self.pipeline_status_label.setStyleSheet("color: #888;")
+        pipeline_info_layout.addWidget(self.pipeline_status_label)
+
+        # Placeholder for processing time
+        self.processing_time_label = QLabel("Last processing time: N/A")
+        self.processing_time_label.setStyleSheet("color: #666; font-size: 9pt;")
+        pipeline_info_layout.addWidget(self.processing_time_label)
+
+        pipeline_info_group.setLayout(pipeline_info_layout)
+
+        pipeline_layout.addWidget(pipeline_group)
+        pipeline_layout.addWidget(pipeline_info_group)
+        pipeline_layout.addStretch()
+
+        right_tabs.addTab(pipeline_tab, "Pipeline")
+
         # ── Export Tab ───────────────────────────────────────────────────────
         export_tab = QWidget()
         export_layout = QVBoxLayout(export_tab)
@@ -481,6 +604,15 @@ class MainWindow(QMainWindow):
 
         self.setCentralWidget(container)
 
+        # Connect file tab signals
+        self.open_file_btn.clicked.connect(self._on_open_file)
+        self.exit_btn.clicked.connect(self.close)
+
+        # Connect pipeline tab signals (placeholder connections)
+        add_step_btn.clicked.connect(self._on_add_pipeline_step)
+        remove_step_btn.clicked.connect(self._on_remove_pipeline_step)
+        apply_pipeline_btn.clicked.connect(self.apply_filters)
+
         self.save_animated_btn.clicked.connect(self._export_animated)
         self.export_btn.clicked.connect(self._export_checked)
 
@@ -502,6 +634,107 @@ class MainWindow(QMainWindow):
             lambda v: self._on_spinbox_changed("max", v)
         )
         self.auto_btn.clicked.connect(self._on_auto)
+
+        # Update file info with current data
+        self._update_file_info()
+
+        # Update pipeline info
+        self._update_pipeline_info()
+
+    def _update_file_info(self):
+        """Update the file info display with current stack information."""
+        if hasattr(self, 'afm_stack') and self.afm_stack is not None:
+            n_frames = self._frames.shape[0]
+            height, width = self._frames.shape[1], self._frames.shape[2]
+            
+            # Get file path if available
+            file_path = getattr(self.afm_stack, 'file_path', None)
+            if file_path:
+                import os
+                filename = os.path.basename(file_path)
+                self.file_info_label.setText(f"File: {filename}")
+            else:
+                self.file_info_label.setText("File: [Loaded from memory]")
+            
+            self.file_stats_label.setText(
+                f"Frames: {n_frames} | Size: {width}×{height} | "
+                f"Raw/Processed: {self._show_flat}"
+            )
+        else:
+            self.file_info_label.setText("No file loaded")
+            self.file_stats_label.setText("")
+
+    def _update_pipeline_info(self):
+        """Update the pipeline info display."""
+        if self.processing_steps:
+            steps_text = "\n".join([f"• {name}" for name, _ in self.processing_steps])
+            self.pipeline_steps_label.setText(steps_text)
+            self.pipeline_steps_label.setStyleSheet("color: #aaa;")
+            self.pipeline_status_label.setText("Pipeline ready to apply")
+            self.pipeline_status_label.setStyleSheet("color: #4CAF50;")
+        else:
+            self.pipeline_steps_label.setText("No pipeline steps configured")
+            self.pipeline_steps_label.setStyleSheet("color: #666; font-style: italic;")
+            self.pipeline_status_label.setText("Pipeline not applied")
+            self.pipeline_status_label.setStyleSheet("color: #888;")
+
+    def _on_open_file(self):
+        """Handle the Open File button click."""
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open AFM Data File",
+            "",
+            "All Supported Files (*.npz *.tiff *.tif *.h5);;"
+            "NPZ Files (*.npz);;"
+            "TIFF Files (*.tiff *.tif);;"
+            "HDF5 Files (*.h5);;"
+            "All Files (*)"
+        )
+        
+        if file_path:
+            try:
+                # This is just a placeholder - you'll need to implement actual loading
+                logger.info(f"Selected file: {file_path}")
+                QMessageBox.information(
+                    self,
+                    "File Loading",
+                    f"File loading not yet implemented.\n\nSelected: {file_path}"
+                )
+                # In the future, you would load the file here:
+                # from playnano.io import load_afm_stack
+                # new_stack = load_afm_stack(file_path)
+                # self._replace_stack(new_stack)
+            except Exception as e:
+                QMessageBox.critical(
+                    self,
+                    "Error Loading File",
+                    f"Failed to load file:\n{str(e)}"
+                )
+                logger.error(f"Failed to load file: {e}")
+
+    def _on_add_pipeline_step(self):
+        """Handle adding a new pipeline step."""
+        from PySide6.QtWidgets import QMessageBox
+        logger.info("Add pipeline step clicked")
+        QMessageBox.information(
+            self,
+            "Add Filter",
+            "Add filter dialog not yet implemented.\n\n"
+            "Available filters: background_subtract, flatten, gaussian_filter, etc."
+        )
+
+    def _on_remove_pipeline_step(self):
+        """Handle removing a pipeline step."""
+        from PySide6.QtWidgets import QMessageBox
+        logger.info("Remove pipeline step clicked")
+        QMessageBox.information(
+            self,
+            "Remove Filter",
+            "Remove filter dialog not yet implemented.\n\n"
+            "Select a filter from the list to remove it."
+        )
 
     def _get_cmap(self):
         try:
@@ -531,6 +764,9 @@ class MainWindow(QMainWindow):
             If the processing pipeline fails.
 
         """
+        import time
+        start_time = time.time()
+        
         # choose which steps
         steps = self.processing_steps or default_steps_with_kwargs
 
@@ -581,6 +817,15 @@ class MainWindow(QMainWindow):
         # Select processed for both GIF and data after filtering
         self.animated_processed_radio.setChecked(True)
         self.data_processed_radio.setChecked(True)
+        
+        # Update file info
+        self._update_file_info()
+        
+        # Update pipeline status
+        elapsed = time.time() - start_time
+        self.pipeline_status_label.setText("Pipeline applied successfully")
+        self.pipeline_status_label.setStyleSheet("color: #4CAF50;")
+        self.processing_time_label.setText(f"Last processing time: {elapsed:.2f}s")
 
     def toggle_play(self):
         """
@@ -790,6 +1035,9 @@ class MainWindow(QMainWindow):
         # then update viewer
         self._update_background_color()
         self.show_frame(self._idx)
+        
+        # Update file info
+        self._update_file_info()
 
     def _set_spinbox_value(self, spinbox, value):
         """
@@ -846,8 +1094,8 @@ class MainWindow(QMainWindow):
         """
         Export the current stack view as an animated GIF.
 
-        Honors the “Raw vs Processed” radio button and writes to
-        `self.output_dir`/“output” with filename “gui_export.gif”.
+        Honors the "Raw vs Processed" radio button and writes to
+        `self.output_dir`/"output" with filename "gui_export.gif".
 
         Returns
         -------
@@ -897,8 +1145,8 @@ class MainWindow(QMainWindow):
         """
         Export animated versions of the AFM stack in the selected formats.
 
-            Honors the “Raw vs Processed” radio button and writes to
-        `self.output_dir`/“output” with filename “gui_export.gif”.
+            Honors the "Raw vs Processed" radio button and writes to
+        `self.output_dir`/"output" with filename "gui_export.gif".
 
         Returns
         -------
@@ -1001,7 +1249,7 @@ class MainWindow(QMainWindow):
         """
         Export the AFM stack in the formats selected (NPZ, OME-TIFF, HDF5).
 
-        Uses the “Export Raw” / “Export Processed” radio buttons to decide
+        Uses the "Export Raw" / "Export Processed" radio buttons to decide
         which data to write.
         """
         from playnano.io.export_data import export_bundles
@@ -1070,7 +1318,7 @@ class MainWindow(QMainWindow):
         )
         vals = np.nan_to_num(data).ravel()
 
-        # clip to 1–99th percentiles (+ small buffer)
+        # clip to 1-99th percentiles (+ small buffer)
         p_low, p_high = np.percentile(vals, [1, 99])
         hist_min = p_low - abs(p_low) / 3
         hist_max = p_high + abs(p_high) / 3
@@ -1291,7 +1539,7 @@ class MainWindow(QMainWindow):
         Reset the z-scale to automatic (1st/99th percentile) and refresh the display.
 
         This method:
-        - Determines whether to use raw data or processed (“flat”) data.
+        - Determines whether to use raw data or processed ("flat") data.
         - Recomputes the zmin and zmax using :func:`compute_zscale_range` with "auto".
         - Updates the zmin/zmax spinboxes without emitting value-changed signals.
         - Redraws the histogram bars and vertical lines.
