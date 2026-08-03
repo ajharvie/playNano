@@ -812,6 +812,7 @@ class MainWindow(QMainWindow):
         
         if file_path:
             try:
+                # TODO: Implement actual file loading logic here
                 # PLACEHOLDER: LOAD FILE HERE
                 logger.info(f"Selected file: {file_path}")
                 QMessageBox.information(
