@@ -172,10 +172,11 @@ class MainWindow(QMainWindow):
             self._flat = None
             self._show_flat = False
 
-        self.resize(
-            int(self.afm_stack.width * 1.5),
-            self.afm_stack.height + 200,
-        )
+        # self.resize(
+        #     int(self.afm_stack.width * 1.5),
+        #     self.afm_stack.height + 200,
+        # )
+        self.resize(1200, 800)
         self.processing_steps: list[tuple[str, dict]] = processing_steps or []
         self.output_dir = output_dir
         self.output_name = output_name
@@ -820,10 +821,11 @@ class MainWindow(QMainWindow):
                     "File Loading",
                     f"File loading not yet implemented.\n\nSelected: {file_path}"
                 )
-                # In the future, you would load the file here:
-                # from playnano.io import load_afm_stack
-                # new_stack = load_afm_stack(file_path)
+                # In the future, you would do something like:
+                
+                # new_stack = AFMImageStack.load_afm_stack(file_path)
                 # self._replace_stack(new_stack)
+
             except Exception as e:
                 QMessageBox.critical(
                     self,
@@ -832,6 +834,8 @@ class MainWindow(QMainWindow):
                 )
                 logger.error(f"Failed to load file: {e}")
 
+    # TODO: Implement the actual logic for adding a new pipeline step with parameters
+    # load the filter elements from those actually available
     def _on_add_pipeline_step(self):
         """Handle adding a new pipeline step."""
         available_filters = [
