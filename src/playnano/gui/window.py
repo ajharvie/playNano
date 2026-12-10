@@ -178,6 +178,9 @@ class MainWindow(QMainWindow):
         # )
         self.resize(1200, 800)
         self.processing_steps: list[tuple[str, dict]] = processing_steps or []
+        # Per-tab processing steps keyed by tab name.  The "Processing" and
+        # "Analysis" tabs each own an independent pipeline.
+        self._tab_processing_steps: dict[str, list[tuple[str, dict]]] = {}
         self.output_dir = output_dir
         self.output_name = output_name
         self.scale_bar_nm = scale_bar_nm
@@ -335,7 +338,7 @@ class MainWindow(QMainWindow):
         filter_hbox.addWidget(self.toggle_proc_btn)
         controls_layout.addLayout(filter_hbox)
 
-        self.apply_btn.clicked.connect(self.apply_filters)
+        self.apply_btn.clicked.connect(lambda: self.apply_filters(self.processing_tab))
         self.toggle_proc_btn.clicked.connect(self.toggle_processed)
 
         # Add the controls container (with padding) below the viewer
@@ -398,134 +401,13 @@ class MainWindow(QMainWindow):
 
         right_tabs.addTab(file_tab, "File")
 
-        # ── Pipeline Tab ───────────────────────────────────────────────────────
-        pipeline_tab = QWidget()
-        pipeline_layout = QVBoxLayout(pipeline_tab)
-        pipeline_layout.setContentsMargins(10, 10, 10, 10)
+        # ── Processing Tab ────────────────────────────────────────────────────
+        self.processing_tab = self._create_pipeline_tab("Processing")
+        right_tabs.addTab(self.processing_tab, "Processing")
 
-        # Pipeline controls group
-        pipeline_group = QGroupBox("Processing Pipeline")
-        pipeline_controls_layout = QVBoxLayout()
-        pipeline_controls_layout.setContentsMargins(10, 25, 10, 10)
-
-        # Add pipeline description
-        pipeline_label = QLabel(
-            "Use the buttons below to reorder filters.\n"
-            "Select a filter and click 'Move Up' or 'Move Down'."
-        )
-        pipeline_label.setWordWrap(True)
-        pipeline_label.setStyleSheet("color: #aaa; font-size: 10pt;")
-        pipeline_controls_layout.addWidget(pipeline_label)
-
-        pipeline_controls_layout.addSpacing(5)
-
-        # Filter list (no drag-and-drop)
-        self.filter_list = QListWidget()
-        self.filter_list.setMinimumHeight(150)
-        self.filter_list.setMaximumHeight(300)
-        self.filter_list.setStyleSheet("""
-            QListWidget {
-                background-color: #2a2a2a;
-                border: 1px solid #444;
-                border-radius: 4px;
-                padding: 4px;
-            }
-            QListWidget::item {
-                padding: 6px;
-                color: #ddd;
-                border-bottom: 1px solid #333;
-            }
-            QListWidget::item:selected {
-                background-color: #3a5a7a;
-                color: white;
-            }
-            QListWidget::item:hover {
-                background-color: #333;
-            }
-        """)
-        self.filter_list.setSelectionMode(QAbstractItemView.SingleSelection)
-        
-
-
-        pipeline_controls_layout.addWidget(self.filter_list)
-
-        # Button row for moving items up/down
-        move_row = QHBoxLayout()
-        
-        self.move_up_btn = QPushButton("⬆ Move Up")
-        self.move_up_btn.setToolTip("Move the selected filter up")
-        self.move_up_btn.setFixedHeight(30)
-        
-        self.move_down_btn = QPushButton("⬇ Move Down")
-        self.move_down_btn.setToolTip("Move the selected filter down")
-        self.move_down_btn.setFixedHeight(30)
-        
-        move_row.addWidget(self.move_up_btn)
-        move_row.addWidget(self.move_down_btn)
-        
-        pipeline_controls_layout.addLayout(move_row)
-
-        # Button row for adding/removing filters
-        button_row = QHBoxLayout()
-        
-        self.add_filter_btn = QPushButton("➕ Add Filter")
-        self.add_filter_btn.setToolTip("Add a new filter to the pipeline")
-        self.add_filter_btn.setFixedHeight(30)
-        
-        self.remove_filter_btn = QPushButton("➖ Remove Selected")
-        self.remove_filter_btn.setToolTip("Remove the selected filter from the pipeline")
-        self.remove_filter_btn.setFixedHeight(30)
-        
-        self.clear_pipeline_btn = QPushButton("🗑️ Clear All")
-        self.clear_pipeline_btn.setToolTip("Remove all filters from the pipeline")
-        self.clear_pipeline_btn.setFixedHeight(30)
-        
-        button_row.addWidget(self.add_filter_btn)
-        button_row.addWidget(self.remove_filter_btn)
-        button_row.addWidget(self.clear_pipeline_btn)
-        
-        pipeline_controls_layout.addLayout(button_row)
-
-        pipeline_controls_layout.addSpacing(10)
-
-        # Apply pipeline button
-        self.apply_pipeline_btn = QPushButton("▶ Apply Pipeline")
-        self.apply_pipeline_btn.setToolTip("Apply all filters in the pipeline")
-        self.apply_pipeline_btn.setFixedHeight(35)
-        self.apply_pipeline_btn.setStyleSheet("""
-            QPushButton {
-                font-weight: bold;
-                background-color: #2a5a2a;
-            }
-            QPushButton:hover {
-                background-color: #3a7a3a;
-            }
-        """)
-        pipeline_controls_layout.addWidget(self.apply_pipeline_btn)
-
-        pipeline_group.setLayout(pipeline_controls_layout)
-
-        # Pipeline info group
-        pipeline_info_group = QGroupBox("Pipeline Status")
-        pipeline_info_layout = QVBoxLayout()
-        pipeline_info_layout.setContentsMargins(10, 25, 10, 10)
-
-        self.pipeline_status_label = QLabel("Pipeline not applied")
-        self.pipeline_status_label.setStyleSheet("color: #888;")
-        pipeline_info_layout.addWidget(self.pipeline_status_label)
-
-        # Placeholder for processing time
-        self.processing_time_label = QLabel("Last processing time: N/A")
-        self.processing_time_label.setStyleSheet("color: #666; font-size: 9pt;")
-        pipeline_info_layout.addWidget(self.processing_time_label)
-
-        pipeline_info_group.setLayout(pipeline_info_layout)
-
-        pipeline_layout.addWidget(pipeline_group)
-        pipeline_layout.addWidget(pipeline_info_group)
-        pipeline_layout.addStretch()
-
-        right_tabs.addTab(pipeline_tab, "Pipeline")
+        # ── Analysis Tab ──────────────────────────────────────────────────────
+        self.analysis_tab = self._create_pipeline_tab("Analysis")
+        right_tabs.addTab(self.analysis_tab, "Analysis")
 
         # ── Export Tab ───────────────────────────────────────────────────────
         export_tab = QWidget()
@@ -670,14 +552,6 @@ class MainWindow(QMainWindow):
         self.open_file_btn.clicked.connect(self._on_open_file)
         self.exit_btn.clicked.connect(self.close)
 
-        # Connect pipeline tab signals
-        self.move_up_btn.clicked.connect(self._move_filter_up)
-        self.move_down_btn.clicked.connect(self._move_filter_down)
-        self.add_filter_btn.clicked.connect(self._on_add_pipeline_step)
-        self.remove_filter_btn.clicked.connect(self._on_remove_pipeline_step)
-        self.clear_pipeline_btn.clicked.connect(self._on_clear_pipeline)
-        self.apply_pipeline_btn.clicked.connect(self.apply_filters)
-
         self.save_animated_btn.clicked.connect(self._export_animated)
         self.export_btn.clicked.connect(self._export_checked)
 
@@ -703,63 +577,232 @@ class MainWindow(QMainWindow):
         # Update file info with current data
         self._update_file_info()
 
-        # Update pipeline info (now that all widgets are created)
-        self._update_pipeline_info()
+        # Update pipeline info for both tabs (now that all widgets are created)
+        self._update_pipeline_info(
+            self.processing_tab.pipeline_status_label,
+            self.processing_tab.filter_list,
+            self.processing_tab.tab_name,
+        )
+        self._update_pipeline_info(
+            self.analysis_tab.pipeline_status_label,
+            self.analysis_tab.filter_list,
+            self.analysis_tab.tab_name,
+        )
 
+    def _create_pipeline_tab(self, tab_name):
+        """
+        Create a processing-pipeline tab with its own independent widgets.
 
-    def _move_filter_up(self):
-        """Move the selected filter up in the list."""
-        current_row = self.filter_list.currentRow()
+        Parameters
+        ----------
+        tab_name : str
+            Human-readable name used for logging and widget object names.
+
+        Returns
+        -------
+        QWidget
+            The fully constructed tab widget.
+        """
+        # Give each tab its own independent processing-steps list
+        if tab_name not in self._tab_processing_steps:
+            self._tab_processing_steps[tab_name] = list(self.processing_steps)
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(10, 10, 10, 10)
+
+        # Pipeline controls group
+        pipeline_group = QGroupBox(f"{tab_name} Pipeline")
+        pipeline_controls_layout = QVBoxLayout()
+        pipeline_controls_layout.setContentsMargins(10, 25, 10, 10)
+
+        pipeline_label = QLabel(
+            "Use the buttons below to reorder filters.\n"
+            "Select a filter and click 'Move Up' or 'Move Down'."
+        )
+        pipeline_label.setWordWrap(True)
+        pipeline_label.setStyleSheet("color: #aaa; font-size: 10pt;")
+        pipeline_controls_layout.addWidget(pipeline_label)
+
+        pipeline_controls_layout.addSpacing(5)
+
+        # Filter list (no drag-and-drop)
+        filter_list = QListWidget()
+        filter_list.setMinimumHeight(150)
+        filter_list.setMaximumHeight(300)
+        filter_list.setStyleSheet("""
+            QListWidget {
+                background-color: #2a2a2a;
+                border: 1px solid #444;
+                border-radius: 4px;
+                padding: 4px;
+            }
+            QListWidget::item {
+                padding: 6px;
+                color: #ddd;
+                border-bottom: 1px solid #333;
+            }
+            QListWidget::item:selected {
+                background-color: #3a5a7a;
+                color: white;
+            }
+            QListWidget::item:hover {
+                background-color: #333;
+            }
+        """)
+        filter_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        pipeline_controls_layout.addWidget(filter_list)
+
+        # Move up/down buttons
+        move_row = QHBoxLayout()
+        move_up_btn = QPushButton("⬆ Move Up")
+        move_up_btn.setToolTip("Move the selected filter up")
+        move_up_btn.setFixedHeight(30)
+        move_down_btn = QPushButton("⬇ Move Down")
+        move_down_btn.setToolTip("Move the selected filter down")
+        move_down_btn.setFixedHeight(30)
+        move_row.addWidget(move_up_btn)
+        move_row.addWidget(move_down_btn)
+        pipeline_controls_layout.addLayout(move_row)
+
+        # Add/remove/clear buttons
+        button_row = QHBoxLayout()
+        add_filter_btn = QPushButton("➕ Add Filter")
+        add_filter_btn.setToolTip("Add a new filter to the pipeline")
+        add_filter_btn.setFixedHeight(30)
+        remove_filter_btn = QPushButton("➖ Remove Selected")
+        remove_filter_btn.setToolTip("Remove the selected filter from the pipeline")
+        remove_filter_btn.setFixedHeight(30)
+        clear_pipeline_btn = QPushButton("🗑️ Clear All")
+        clear_pipeline_btn.setToolTip("Remove all filters from the pipeline")
+        clear_pipeline_btn.setFixedHeight(30)
+        button_row.addWidget(add_filter_btn)
+        button_row.addWidget(remove_filter_btn)
+        button_row.addWidget(clear_pipeline_btn)
+        pipeline_controls_layout.addLayout(button_row)
+
+        pipeline_controls_layout.addSpacing(10)
+
+        # Apply pipeline button
+        apply_pipeline_btn = QPushButton("▶ Apply Pipeline")
+        apply_pipeline_btn.setToolTip("Apply all filters in the pipeline")
+        apply_pipeline_btn.setFixedHeight(35)
+        apply_pipeline_btn.setStyleSheet("""
+            QPushButton {
+                font-weight: bold;
+                background-color: #2a5a2a;
+            }
+            QPushButton:hover {
+                background-color: #3a7a3a;
+            }
+        """)
+        pipeline_controls_layout.addWidget(apply_pipeline_btn)
+
+        pipeline_group.setLayout(pipeline_controls_layout)
+
+        # Pipeline info group
+        pipeline_info_group = QGroupBox("Pipeline Status")
+        pipeline_info_layout = QVBoxLayout()
+        pipeline_info_layout.setContentsMargins(10, 25, 10, 10)
+
+        pipeline_status_label = QLabel("Pipeline not applied")
+        pipeline_status_label.setStyleSheet("color: #888;")
+        pipeline_info_layout.addWidget(pipeline_status_label)
+
+        processing_time_label = QLabel("Last processing time: N/A")
+        processing_time_label.setStyleSheet("color: #666; font-size: 9pt;")
+        pipeline_info_layout.addWidget(processing_time_label)
+
+        pipeline_info_group.setLayout(pipeline_info_layout)
+
+        layout.addWidget(pipeline_group)
+        layout.addWidget(pipeline_info_group)
+        layout.addStretch()
+
+        # Stash widget references on the tab for easy access
+        tab.filter_list = filter_list
+        tab.move_up_btn = move_up_btn
+        tab.move_down_btn = move_down_btn
+        tab.add_filter_btn = add_filter_btn
+        tab.remove_filter_btn = remove_filter_btn
+        tab.clear_pipeline_btn = clear_pipeline_btn
+        tab.apply_pipeline_btn = apply_pipeline_btn
+        tab.pipeline_status_label = pipeline_status_label
+        tab.processing_time_label = processing_time_label
+        tab.tab_name = tab_name
+
+        # Connect signals, closing over this tab's widgets
+        move_up_btn.clicked.connect(
+            lambda: self._move_filter_up(filter_list, tab_name)
+        )
+        move_down_btn.clicked.connect(
+            lambda: self._move_filter_down(filter_list, tab_name)
+        )
+        add_filter_btn.clicked.connect(
+            lambda: self._on_add_pipeline_step(
+                filter_list, pipeline_status_label, tab_name
+            )
+        )
+        remove_filter_btn.clicked.connect(
+            lambda: self._on_remove_pipeline_step(
+                filter_list, pipeline_status_label, tab_name
+            )
+        )
+        clear_pipeline_btn.clicked.connect(
+            lambda: self._on_clear_pipeline(
+                filter_list, pipeline_status_label, tab_name
+            )
+        )
+        apply_pipeline_btn.clicked.connect(
+            lambda: self.apply_filters(tab)
+        )
+
+        return tab
+
+    def _get_tab_steps(self, tab_name):
+        """Return the processing-steps list for a given tab name."""
+        return self._tab_processing_steps.setdefault(tab_name, [])
+
+    def _move_filter_up(self, filter_list, tab_name="Processing"):
+        """Move the selected filter up in the given list."""
+        current_row = filter_list.currentRow()
         if current_row > 0:
-            # Get the item data
-            item = self.filter_list.takeItem(current_row)
+            item = filter_list.takeItem(current_row)
             item_text = item.text()
             item_data = item.data(Qt.UserRole)
-            
-            # Insert at the new position
             new_item = QListWidgetItem(item_text)
             new_item.setData(Qt.UserRole, item_data)
-            self.filter_list.insertItem(current_row - 1, new_item)
-            self.filter_list.setCurrentItem(new_item)
-            
-            # Update the processing steps
-            self._update_processing_steps_from_list()
-            
-            # Update the display
-            self._update_pipeline_info()
+            filter_list.insertItem(current_row - 1, new_item)
+            filter_list.setCurrentItem(new_item)
+            self._update_processing_steps_from_list(filter_list, tab_name)
             logger.info(f"Moved filter up: {item_text}")
 
-    def _move_filter_down(self):
-        """Move the selected filter down in the list."""
-        current_row = self.filter_list.currentRow()
-        if current_row >= 0 and current_row < self.filter_list.count() - 1:
-            # Get the item data
-            item = self.filter_list.takeItem(current_row)
+    def _move_filter_down(self, filter_list, tab_name="Processing"):
+        """Move the selected filter down in the given list."""
+        current_row = filter_list.currentRow()
+        if current_row >= 0 and current_row < filter_list.count() - 1:
+            item = filter_list.takeItem(current_row)
             item_text = item.text()
             item_data = item.data(Qt.UserRole)
-            
-            # Insert at the new position
             new_item = QListWidgetItem(item_text)
             new_item.setData(Qt.UserRole, item_data)
-            self.filter_list.insertItem(current_row + 1, new_item)
-            self.filter_list.setCurrentItem(new_item)
-            
-            # Update the processing steps
-            self._update_processing_steps_from_list()
-            
-            # Update the display
-            self._update_pipeline_info()
+            filter_list.insertItem(current_row + 1, new_item)
+            filter_list.setCurrentItem(new_item)
+            self._update_processing_steps_from_list(filter_list, tab_name)
             logger.info(f"Moved filter down: {item_text}")
 
-    def _update_processing_steps_from_list(self):
-        """Update self.processing_steps from the current list order."""
+    def _update_processing_steps_from_list(self, filter_list, tab_name="Processing"):
+        """Update the tab's processing-steps list from the given list's order."""
         new_steps = []
-        for i in range(self.filter_list.count()):
-            item = self.filter_list.item(i)
+        for i in range(filter_list.count()):
+            item = filter_list.item(i)
             step_data = item.data(Qt.UserRole)
             if step_data:
                 new_steps.append(step_data)
-        self.processing_steps = new_steps
+        self._tab_processing_steps[tab_name] = new_steps
+        # Keep the legacy shared attribute in sync with the Processing tab
+        if tab_name == "Processing":
+            self.processing_steps = new_steps
 
     def _update_file_info(self):
         """Update the file info display with current stack information."""
@@ -784,19 +827,21 @@ class MainWindow(QMainWindow):
             self.file_info_label.setText("No file loaded")
             self.file_stats_label.setText("")
 
-    def _update_pipeline_info(self):
-        """Update the pipeline info display."""
-        # Check if the status label exists
-        if not hasattr(self, 'pipeline_status_label'):
+    def _update_pipeline_info(
+        self, status_label=None, filter_list=None, tab_name="Processing"
+    ):
+        """Update the pipeline status label for a given tab."""
+        if status_label is None:
             return
-            
-        if self.processing_steps and len(self.processing_steps) > 0:
-            # Update status label
-            self.pipeline_status_label.setText(f"Pipeline ready to apply ({len(self.processing_steps)} steps)")
-            self.pipeline_status_label.setStyleSheet("color: #4CAF50;")
+        steps = self._get_tab_steps(tab_name)
+        if steps and len(steps) > 0:
+            status_label.setText(
+                f"Pipeline ready to apply ({len(steps)} steps)"
+            )
+            status_label.setStyleSheet("color: #4CAF50;")
         else:
-            self.pipeline_status_label.setText("Pipeline not applied")
-            self.pipeline_status_label.setStyleSheet("color: #888;")
+            status_label.setText("Pipeline not applied")
+            status_label.setStyleSheet("color: #888;")
 
     def _on_open_file(self):
         """Handle the Open File button click."""
@@ -836,8 +881,10 @@ class MainWindow(QMainWindow):
 
     # TODO: Implement the actual logic for adding a new pipeline step with parameters
     # load the filter elements from those actually available
-    def _on_add_pipeline_step(self):
-        """Handle adding a new pipeline step."""
+    def _on_add_pipeline_step(
+        self, filter_list, status_label, tab_name="Processing"
+    ):
+        """Handle adding a new pipeline step to the given tab."""
         available_filters = [
             "placeholder1",
             "placeholder2",
@@ -862,36 +909,33 @@ class MainWindow(QMainWindow):
             # Add the filter with default parameters
             step_data = (filter_name, {})
             
-            # Add to processing steps
-            self.processing_steps.append(step_data)
+            # Add to the tab's processing steps
+            self._get_tab_steps(tab_name).append(step_data)
+            if tab_name == "Processing":
+                self.processing_steps = self._get_tab_steps(tab_name)
             
             # Add to list
             item = QListWidgetItem(filter_name)
             item.setData(Qt.UserRole, step_data)
-            self.filter_list.addItem(item)
+            filter_list.addItem(item)
             
             # Update display
-            self._update_pipeline_info()
+            self._update_pipeline_info(status_label, filter_list, tab_name)
             logger.info(f"Added filter: {filter_name}")
 
-    def _on_remove_pipeline_step(self):
-        """Handle removing a pipeline step."""
-        current_row = self.filter_list.currentRow()
+    def _on_remove_pipeline_step(
+        self, filter_list, status_label, tab_name="Processing"
+    ):
+        """Handle removing a pipeline step from the given tab."""
+        current_row = filter_list.currentRow()
         if current_row >= 0:
-            # Get the item text for logging
-            item = self.filter_list.item(current_row)
-            item_text = item.text()
-            
-            # Remove from list
-            self.filter_list.takeItem(current_row)
-            
-            # Remove from processing steps
-            if current_row < len(self.processing_steps):
-                removed = self.processing_steps.pop(current_row)
+            filter_list.takeItem(current_row)
+            steps = self._get_tab_steps(tab_name)
+            if current_row < len(steps):
+                removed = steps.pop(current_row)
                 logger.info(f"Removed filter: {removed[0]}")
-            
             # Update display
-            self._update_pipeline_info()
+            self._update_pipeline_info(status_label, filter_list, tab_name)
         else:
             QMessageBox.information(
                 self,
@@ -899,8 +943,10 @@ class MainWindow(QMainWindow):
                 "Please select a filter to remove."
             )
 
-    def _on_clear_pipeline(self):
-        """Handle clearing all pipeline steps."""
+    def _on_clear_pipeline(
+        self, filter_list, status_label, tab_name="Processing"
+    ):
+        """Handle clearing all pipeline steps from the given tab."""
         # Confirm with user
         reply = QMessageBox.question(
             self,
@@ -911,11 +957,12 @@ class MainWindow(QMainWindow):
         )
         
         if reply == QMessageBox.Yes:
-            self.filter_list.clear()
-            self.processing_steps = []
-            self._update_pipeline_info()
-            logger.info("Cleared all pipeline steps")
-            
+            filter_list.clear()
+            self._tab_processing_steps[tab_name] = []
+            if tab_name == "Processing":
+                self.processing_steps = []
+            self._update_pipeline_info(status_label, filter_list, tab_name)
+            logger.info(f"Cleared all pipeline steps ({tab_name})")
 
     def _get_cmap(self):
         try:
@@ -927,13 +974,19 @@ class MainWindow(QMainWindow):
             self._cmap_name = DEFAULT_CMAP
             return matplotlib.colormaps.get_cmap(DEFAULT_CMAP)
 
-    def apply_filters(self):
+    def apply_filters(self, tab=None):
         """
         Apply the selected processing pipeline to the AFM stack.
 
-        Builds a ProcessingPipeline from `self.processing_steps` (or defaults),
+        Builds a ProcessingPipeline from the given tab's steps (or defaults),
         runs it, updates the flattened data (`self._flat`), recomputes display
         ranges, and refreshes the viewer.
+
+        Parameters
+        ----------
+        tab : QWidget, optional
+            The pipeline tab whose filter list should be applied.  If None,
+            the "Processing" tab is used.
 
         Returns
         -------
@@ -947,19 +1000,26 @@ class MainWindow(QMainWindow):
         """
         import time
         start_time = time.time()
-        
-        # Get the current pipeline from the list
+
+        if tab is None:
+            tab = getattr(self, "processing_tab", None)
+
+        tab_name = getattr(tab, "tab_name", "Processing") if tab is not None else "Processing"
+
+        # Read the current pipeline from the tab's list
         pipeline_steps = []
-        for i in range(self.filter_list.count()):
-            item = self.filter_list.item(i)
-            step_data = item.data(Qt.UserRole)
-            if step_data:
-                step_name, params = step_data
-                pipeline_steps.append((step_name, params))
-        
-        # If pipeline is empty, use defaults or existing steps
+        if tab is not None and hasattr(tab, "filter_list"):
+            filter_list = tab.filter_list
+            for i in range(filter_list.count()):
+                item = filter_list.item(i)
+                step_data = item.data(Qt.UserRole)
+                if step_data:
+                    step_name, params = step_data
+                    pipeline_steps.append((step_name, params))
+
+        # If pipeline is empty, use that tab's steps or defaults
         if not pipeline_steps:
-            pipeline_steps = self.processing_steps or default_steps_with_kwargs
+            pipeline_steps = self._get_tab_steps(tab_name) or default_steps_with_kwargs
 
         # Execute pipeline
         pipeline = ProcessingPipeline(self.afm_stack)
@@ -1012,13 +1072,16 @@ class MainWindow(QMainWindow):
         # Update file info
         self._update_file_info()
         
-        # Update pipeline status
+        # Update pipeline status on the applied tab
         elapsed = time.time() - start_time
-        if hasattr(self, 'pipeline_status_label'):
-            self.pipeline_status_label.setText("Pipeline applied successfully")
-            self.pipeline_status_label.setStyleSheet("color: #4CAF50;")
-        if hasattr(self, 'processing_time_label'):
-            self.processing_time_label.setText(f"Last processing time: {elapsed:.2f}s")
+        if tab is not None:
+            if hasattr(tab, "pipeline_status_label"):
+                tab.pipeline_status_label.setText("Pipeline applied successfully")
+                tab.pipeline_status_label.setStyleSheet("color: #4CAF50;")
+            if hasattr(tab, "processing_time_label"):
+                tab.processing_time_label.setText(
+                    f"Last processing time: {elapsed:.2f}s"
+                )
 
     def toggle_play(self):
         """
@@ -1175,7 +1238,7 @@ class MainWindow(QMainWindow):
         if k == Qt.Key_Space:
             self.toggle_play()
         elif k == Qt.Key_F:
-            self.apply_filters()
+            self.apply_filters(self.processing_tab)
         elif k == Qt.Key_R:
             self.toggle_processed()
         elif k == Qt.Key_G:
