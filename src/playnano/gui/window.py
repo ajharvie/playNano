@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QMessageBox,
     QFileDialog,
+    QInputDialog,
 )
 
 from playnano.afm_stack import AFMImageStack
@@ -775,6 +776,136 @@ class MainWindow(QMainWindow):
         """Return the processing-steps list for a given tab name."""
         return self._tab_processing_steps.setdefault(tab_name, [])
 
+    def _get_tab_for_name(self, tab_name):
+        """Return the pipeline tab widget for a given tab name."""
+        if tab_name == "Analysis":
+            return getattr(self, "analysis_tab", None)
+        return getattr(self, "processing_tab", None)
+
+    # ------------------------------------------------------------------
+    # Filter registry helpers
+    # ------------------------------------------------------------------
+
+    def _get_filter_registry(self) -> dict:
+        """Return the {name: callable} dict of registered filters."""
+        try:
+            from playnano.processing import filters as filters_mod
+        except ImportError:
+            logger.warning("Could not import playnano.processing.filters")
+            return {}
+        try:
+            return filters_mod.register_filters()
+        except Exception as e:
+            logger.error(f"register_filters() failed: {e}")
+            return {}
+
+    def _get_available_filters(self) -> list[str]:
+        """Return the sorted list of registered filter names."""
+        return sorted(self._get_filter_registry().keys())
+
+    def _prompt_filter_params(self, filter_name: str):
+        """
+        Prompt the user for any keyword arguments of the given filter.
+
+        Only parameters without a default are strictly required; parameters
+        with defaults are prefilled and may be left unchanged by pressing OK.
+
+        Returns
+        -------
+        dict or None
+            Parsed kwargs, or None if the user cancelled any prompt.
+        """
+        import inspect
+
+        fn = self._get_filter_registry().get(filter_name)
+        if fn is None:
+            return {}
+
+        try:
+            sig = inspect.signature(fn)
+        except (TypeError, ValueError):
+            # Builtins or otherwise uninspectable: no params
+            return {}
+
+        # Names that represent the array argument, not user-facing kwargs
+        skip_names = {"self", "data", "arr", "image", "frame", "stack"}
+
+        params: dict = {}
+        for name, p in sig.parameters.items():
+            if name in skip_names:
+                continue
+            if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                continue
+
+            has_default = p.default is not inspect.Parameter.empty
+            default = p.default if has_default else ""
+            # Prefill with the default so pressing OK keeps it
+            prefill = "" if default == "" else str(default)
+
+            text, ok = QInputDialog.getText(
+                self,
+                f"{filter_name} — {name}",
+                (
+                    f"Value for '{name}'"
+                    + (f" (default {default})" if has_default else " (required)")
+                    + ":"
+                ),
+                text=prefill,
+            )
+            if not ok:
+                return None
+
+            if text == "":
+                if has_default:
+                    continue  # keep the default (i.e., omit from kwargs)
+                QMessageBox.warning(
+                    self,
+                    "Missing value",
+                    f"Parameter '{name}' is required.",
+                )
+                return None
+
+            try:
+                params[name] = self._coerce_param(text, p)
+            except ValueError:
+                QMessageBox.warning(
+                    self,
+                    "Invalid value",
+                    f"Could not parse '{text}' for parameter '{name}'.",
+                )
+                return None
+
+        return params
+
+    @staticmethod
+    def _coerce_param(text: str, param):
+        """Best-effort coercion of a text field to the parameter's type."""
+        ann = param.annotation
+        default = param.default
+
+        # Annotation first (most reliable)
+        if ann is int:
+            return int(text)
+        if ann is float:
+            return float(text)
+        if ann is bool:
+            return text.strip().lower() in {"1", "true", "yes", "y", "on"}
+        if ann in (list, tuple):
+            parts = [p.strip() for p in text.split(",") if p.strip()]
+            try:
+                return [float(p) for p in parts]
+            except ValueError:
+                return parts
+        # Fall back to the default's type
+        if isinstance(default, bool):
+            return text.strip().lower() in {"1", "true", "yes", "y", "on"}
+        if isinstance(default, int):
+            return int(text)
+        if isinstance(default, float):
+            return float(text)
+        # Last resort: plain string
+        return text
+
     def _move_filter_up(self, filter_list, tab_name="Processing"):
         """Move the selected filter up in the given list."""
         current_row = filter_list.currentRow()
@@ -870,7 +1001,7 @@ class MainWindow(QMainWindow):
         
         if file_path:
             try:
-                # TODO: Implement actual file loading logic here
+                
                 # PLACEHOLDER: LOAD FILE HERE
                 logger.info(f"Selected file: {file_path}")
                 QMessageBox.information(
@@ -891,69 +1022,77 @@ class MainWindow(QMainWindow):
                 )
                 logger.error(f"Failed to load file: {e}")
 
-    # TODO: Implement the actual logic for adding a new pipeline step with parameters
-    # load the filter elements from those actually available
     def _on_add_pipeline_step(
         self, filter_list, status_label, tab_name="Processing"
     ):
         """Handle adding a new pipeline step to the given tab."""
-        available_filters = [
-            "placeholder1",
-            "placeholder2",
-            "placeholder3",
-            "placeholder4",
-            "placeholder5",
-        ]
-        
-        # Create a simple selection dialog
-        from PySide6.QtWidgets import QInputDialog
-        
+        available = self._get_available_filters()
+        if not available:
+            QMessageBox.information(
+                self,
+                "No Filters",
+                "No processing filters are registered.",
+            )
+            return
+
         filter_name, ok = QInputDialog.getItem(
             self,
             "Add Filter",
             "Select filter to add:",
-            available_filters,
+            available,
             0,
-            False
+            False,
         )
-        
-        if ok and filter_name:
-            # Add the filter with default parameters
-            step_data = (filter_name, {})
-            
-            # Add to the tab's processing steps
-            self._get_tab_steps(tab_name).append(step_data)
-            if tab_name == "Processing":
-                self.processing_steps = self._get_tab_steps(tab_name)
-            
-            # Add to list
-            item = QListWidgetItem(filter_name)
-            item.setData(Qt.UserRole, step_data)
-            filter_list.addItem(item)
-            
-            # Update display
-            self._update_pipeline_info(status_label, filter_list, tab_name)
-            logger.info(f"Added filter: {filter_name}")
+        if not (ok and filter_name):
+            return
+
+        # Prompt for any non-default parameters (returns {} if none)
+        params = self._prompt_filter_params(filter_name)
+        if params is None:
+            return  # user cancelled
+
+        # Add to the tab's processing steps
+        step_data = (filter_name, params)
+        self._get_tab_steps(tab_name).append(step_data)
+        if tab_name == "Processing":
+            self.processing_steps = self._get_tab_steps(tab_name)
+
+        # Add to list, showing params inline for clarity
+        label = filter_name
+        if params:
+            arg_str = ", ".join(f"{k}={v}" for k, v in params.items())
+            label = f"{filter_name}({arg_str})"
+        item = QListWidgetItem(label)
+        item.setData(Qt.UserRole, step_data)
+        filter_list.addItem(item)
+
+        self._update_pipeline_info(status_label, filter_list, tab_name)
+        logger.info(f"Added filter: {filter_name} with {params}")
 
     def _on_remove_pipeline_step(
         self, filter_list, status_label, tab_name="Processing"
     ):
         """Handle removing a pipeline step from the given tab."""
         current_row = filter_list.currentRow()
-        if current_row >= 0:
-            filter_list.takeItem(current_row)
-            steps = self._get_tab_steps(tab_name)
-            if current_row < len(steps):
-                removed = steps.pop(current_row)
-                logger.info(f"Removed filter: {removed[0]}")
-            # Update display
-            self._update_pipeline_info(status_label, filter_list, tab_name)
-        else:
+        if current_row < 0:
             QMessageBox.information(
                 self,
                 "No Selection",
                 "Please select a filter to remove."
             )
+            return
+
+        filter_list.takeItem(current_row)
+        steps = self._get_tab_steps(tab_name)
+        if current_row < len(steps):
+            removed = steps.pop(current_row)
+            logger.info(f"Removed filter: {removed[0]}")
+
+        self._update_pipeline_info(status_label, filter_list, tab_name)
+
+        # Re-run remaining pipeline (or revert to raw if empty) on raw input
+        tab = self._get_tab_for_name(tab_name)
+        self._reapply_after_pipeline_change(tab)
 
     def _on_clear_pipeline(
         self, filter_list, status_label, tab_name="Processing"
@@ -975,6 +1114,94 @@ class MainWindow(QMainWindow):
                 self.processing_steps = []
             self._update_pipeline_info(status_label, filter_list, tab_name)
             logger.info(f"Cleared all pipeline steps ({tab_name})")
+
+            # Revert to raw view since no steps remain
+            tab = self._get_tab_for_name(tab_name)
+            self._reapply_after_pipeline_change(tab)
+
+    # ------------------------------------------------------------------
+    # Pipeline re-run / raw reset helpers
+    # ------------------------------------------------------------------
+
+    def _reset_stack_to_raw(self):
+        """Restore `stack.data` from the preserved raw snapshot, if present."""
+        raw = self.afm_stack.processed.get("raw")
+        if raw is not None:
+            self.afm_stack.data = raw.copy()
+            return True
+        logger.warning("No 'raw' snapshot available to reset stack.data")
+        return False
+
+    def _reapply_after_pipeline_change(self, tab):
+        """
+        Re-run the given tab's pipeline from raw after edits.
+
+        If the tab has steps, re-applies them from the raw snapshot.  If the
+        tab is empty, clears the processed view and reverts to raw.
+
+        Parameters
+        ----------
+        tab : QWidget
+            The pipeline tab whose list was just edited.
+
+        Returns
+        -------
+        None
+        """
+        if tab is None:
+            return
+
+        steps = self._get_tab_steps(tab.tab_name)
+        has_steps = bool(steps) or (
+            hasattr(tab, "filter_list") and tab.filter_list.count() > 0
+        )
+
+        if has_steps:
+            # Reset to raw so the new pipeline runs on fresh input, not on
+            # whatever the previous pipeline left in stack.data.
+            self._reset_stack_to_raw()
+            self.apply_filters(tab)
+            return
+
+        # No steps left: revert to raw view
+        self._reset_stack_to_raw()
+        self._flat = None
+        self._show_flat = False
+
+        # Recompute raw z-range
+        self._zmin_raw, self._zmax_raw = compute_zscale_range(
+            self._frames, zmin=self.zmin, zmax=self.zmax
+        )
+        self._zperc_raw = float(
+            np.percentile(self._frames, self._percentile_P)
+        )
+
+        # Sync spinboxes to raw range
+        lo, hi = sorted((self._zmin_raw, self._zmax_raw))
+        self.zmin_spin.blockSignals(True)
+        self.zmax_spin.blockSignals(True)
+        self.zmin_spin.setValue(lo)
+        self.zmax_spin.setValue(hi)
+        self.zmin_spin.blockSignals(False)
+        self.zmax_spin.blockSignals(False)
+
+        # Refresh histogram + viewer
+        self._draw_bars()
+        self._init_lines()
+        self._move_lines()
+        self._update_background_color()
+        self.show_frame(self._idx)
+
+        # Update pipeline status labels
+        if hasattr(tab, "pipeline_status_label"):
+            tab.pipeline_status_label.setText("Pipeline not applied")
+            tab.pipeline_status_label.setStyleSheet("color: #888;")
+        if hasattr(tab, "processing_time_label"):
+            tab.processing_time_label.setText("Last processing time: N/A")
+
+        self._update_export_options()
+        self._update_file_info()
+        logger.info("Pipeline cleared; reverted to raw view")
 
     def _get_cmap(self):
         try:
@@ -1032,6 +1259,11 @@ class MainWindow(QMainWindow):
         # If pipeline is empty, use that tab's steps or defaults
         if not pipeline_steps:
             pipeline_steps = self._get_tab_steps(tab_name) or default_steps_with_kwargs
+
+        # Always start the pipeline from the raw snapshot, so repeated runs
+        # are deterministic and independent of previous pipeline history.
+        if "raw" in self.afm_stack.processed:
+            self.afm_stack.data = self.afm_stack.processed["raw"].copy()
 
         # Execute pipeline
         pipeline = ProcessingPipeline(self.afm_stack)
