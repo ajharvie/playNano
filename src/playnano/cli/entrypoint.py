@@ -105,7 +105,11 @@ def main() -> None:
         "play", help="Interactive play mode (GUI window)."
     )
     play_parser.add_argument(
-        "input_file", type=str, help="Path to AFM input file or folder."
+        "input_file",
+        type=str,
+        nargs="?",
+        default=None,
+        help="Path to AFM input file or folder (optional; GUI opens with no file).",
     )
     play_parser.add_argument(
         "--channel",
@@ -351,7 +355,12 @@ def main() -> None:
     parser_env.set_defaults(func=lambda args: print_env_info())
 
     gui_parser = subparsers.add_parser("gui", help="Launch Qt GUI playback")
-    gui_parser.add_argument("input_file", help="Path to AFM file/folder")
+    gui_parser.add_argument(
+        "input_file",
+        nargs="?",
+        default=None,
+        help="Path to AFM file/folder (optional; GUI opens with no file).",
+    )
     gui_parser.set_defaults(
         func=lambda args: __import__("playnano.gui.main").gui_entry(args)
     )

@@ -10,6 +10,7 @@ Provides:
 
 import logging
 from importlib.resources import files
+from pathlib import Path
 from typing import Optional
 
 import matplotlib
@@ -401,21 +402,29 @@ class MainWindow(QMainWindow):
         file_ops_layout = QVBoxLayout()
         file_ops_layout.setContentsMargins(10, 25, 10, 10)
 
-        # Open file button
+        # Open file / folder buttons
         self.open_file_btn = QPushButton("📂 Open File...")
-        self.open_file_btn.setToolTip("Open a new AFM image stack (NPZ, TIFF, HDF5)")
+        self.open_file_btn.setToolTip(
+            "Open a new AFM image stack from a file (NPZ, TIFF, HDF5, H5-JPK, ASD, ARIS)"
+        )
         self.open_file_btn.setFixedHeight(35)
-        
-        # Add a spacer and exit button
+
+        self.open_folder_btn = QPushButton("📁 Open Folder...")
+        self.open_folder_btn.setToolTip(
+            "Open an AFM image stack from a folder (JPK, SPM)"
+        )
+        self.open_folder_btn.setFixedHeight(35)
+
         file_ops_layout.addWidget(self.open_file_btn)
+        file_ops_layout.addWidget(self.open_folder_btn)
         file_ops_layout.addStretch()
-        
+
         # Exit button at bottom
         self.exit_btn = QPushButton("🚪 Exit")
         self.exit_btn.setToolTip("Exit the application")
         self.exit_btn.setFixedHeight(35)
         file_ops_layout.addWidget(self.exit_btn)
-        
+
         file_ops_group.setLayout(file_ops_layout)
 
         # File info group
@@ -563,6 +572,7 @@ class MainWindow(QMainWindow):
 
         # Connect file tab signals
         self.open_file_btn.clicked.connect(self._on_open_file)
+        self.open_folder_btn.clicked.connect(self._on_open_folder)
         self.exit_btn.clicked.connect(self.close)
 
         self.save_animated_btn.clicked.connect(self._export_animated)
@@ -601,6 +611,9 @@ class MainWindow(QMainWindow):
             self.analysis_tab.filter_list,
             self.analysis_tab.tab_name,
         )
+
+        # Gate interactions based on whether a real file is loaded
+        self._update_interaction_state()
 
     def _create_pipeline_tab(self, tab_name):
         """
@@ -783,6 +796,74 @@ class MainWindow(QMainWindow):
         return getattr(self, "processing_tab", None)
 
     # ------------------------------------------------------------------
+    # Data / state helpers
+    # ------------------------------------------------------------------
+
+    def _has_real_data(self) -> bool:
+        """Return True if a real stack is loaded (not the placeholder)."""
+        fp = getattr(self.afm_stack, "file_path", None)
+        return bool(fp) and str(fp) not in ("", ".")
+
+    def _update_interaction_state(self):
+        """
+        Enable or disable interactions based on whether a real file is loaded.
+
+        When no real stack is loaded (the placeholder is in use), filters,
+        pipelines, and exports are disabled.  Once a file is opened via the
+        File tab, the relevant buttons are re-enabled by calling this method
+        from `_replace_stack`.
+
+        Returns
+        -------
+        None
+        """
+        has_real = self._has_real_data()
+
+        # Left-panel playback/filters
+        self.apply_btn.setEnabled(has_real)
+
+        # Pipeline tabs: all editing and application controls
+        for tab in (
+            getattr(self, "processing_tab", None),
+            getattr(self, "analysis_tab", None),
+        ):
+            if tab is None:
+                continue
+            tab.add_filter_btn.setEnabled(has_real)
+            tab.remove_filter_btn.setEnabled(has_real)
+            tab.clear_pipeline_btn.setEnabled(has_real)
+            tab.move_up_btn.setEnabled(has_real)
+            tab.move_down_btn.setEnabled(has_real)
+            tab.apply_pipeline_btn.setEnabled(has_real)
+
+        # Exports (also gated on processed data availability inside
+        # _update_export_options, which we call for the filtered radios)
+        self._update_export_options()
+        if not has_real:
+            # Force exports off, even if _update_export_options left them on
+            self.export_btn.setEnabled(False)
+            self.save_animated_btn.setEnabled(False)
+            self.export_gif_cb.setEnabled(False)
+            self.export_mp4_cb.setEnabled(False)
+            self.export_avi_cb.setEnabled(False)
+            self.export_png_folder_cb.setEnabled(False)
+            self.export_npz_cb.setEnabled(False)
+            self.export_ome_tiff_cb.setEnabled(False)
+            self.export_h5_cb.setEnabled(False)
+            self.animated_raw_radio.setEnabled(False)
+            self.data_raw_radio.setEnabled(False)
+        else:
+            self.export_gif_cb.setEnabled(True)
+            self.export_mp4_cb.setEnabled(True)
+            self.export_avi_cb.setEnabled(True)
+            self.export_png_folder_cb.setEnabled(True)
+            self.export_npz_cb.setEnabled(True)
+            self.export_ome_tiff_cb.setEnabled(True)
+            self.export_h5_cb.setEnabled(True)
+            self.animated_raw_radio.setEnabled(True)
+            self.data_raw_radio.setEnabled(True)
+
+    # ------------------------------------------------------------------
     # Filter registry helpers
     # ------------------------------------------------------------------
 
@@ -948,27 +1029,36 @@ class MainWindow(QMainWindow):
             self.processing_steps = new_steps
 
     def _update_file_info(self):
-        """Update the file info display with current stack information."""
-        if hasattr(self, 'afm_stack') and self.afm_stack is not None:
-            n_frames = self._frames.shape[0]
-            height, width = self._frames.shape[1], self._frames.shape[2]
-            
-            # Get file path if available
-            file_path = getattr(self.afm_stack, 'file_path', None)
-            if file_path:
-                import os
-                filename = os.path.basename(file_path)
-                self.file_info_label.setText(f"File: {filename}")
-            else:
-                self.file_info_label.setText("File: [Loaded from memory]")
-            
-            self.file_stats_label.setText(
-                f"Frames: {n_frames} | Size: {width}×{height} | "
-                f"Raw/Processed: {self._show_flat}"
-            )
-        else:
+        """
+        Update the file info display with current stack information.
+
+        Shows the loaded file/folder name and frame statistics when a real
+        stack is loaded.  When the GUI was launched without a file (i.e. the
+        placeholder stack is in use), shows a prompt directing the user to
+        the File tab's open buttons instead of misleading stats for the
+        empty placeholder array.
+        """
+        if not hasattr(self, "afm_stack") or self.afm_stack is None:
             self.file_info_label.setText("No file loaded")
             self.file_stats_label.setText("")
+            return
+
+        if not self._has_real_data():
+            self.file_info_label.setText(
+                "No file loaded — use 'Open File...' or 'Open Folder...'"
+            )
+            self.file_stats_label.setText("")
+            return
+
+        n_frames = self._frames.shape[0]
+        height, width = self._frames.shape[1], self._frames.shape[2]
+        filename = Path(str(self.afm_stack.file_path)).name
+
+        self.file_info_label.setText(f"File: {filename}")
+        self.file_stats_label.setText(
+            f"Frames: {n_frames} | Size: {width}×{height} | "
+            f"Raw/Processed: {self._show_flat}"
+        )
 
     def _update_pipeline_info(
         self, status_label=None, filter_list=None, tab_name="Processing"
@@ -986,46 +1076,198 @@ class MainWindow(QMainWindow):
             status_label.setText("Pipeline not applied")
             status_label.setStyleSheet("color: #888;")
 
+    # ------------------------------------------------------------------
+    # File loading
+    # ------------------------------------------------------------------
+
     def _on_open_file(self):
         """Handle the Open File button click."""
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             "Open AFM Data File",
             "",
-            "All Supported Files (*.npz *.tiff *.tif *.h5);;"
-            "NPZ Files (*.npz);;"
-            "TIFF Files (*.tiff *.tif);;"
-            "HDF5 Files (*.h5);;"
-            "All Files (*)"
+            (
+                "All Supported Files "
+                "(*.npz *.tif *.tiff *.ome.tif *.ome.tiff *.h5 *.hdf5 "
+                "*.h5-jpk *.asd *.aris);;"
+                "playNano Bundles (*.npz *.tif *.tiff *.ome.tif *.h5);;"
+                "Instrument Files (*.h5-jpk *.asd *.aris);;"
+                "All Files (*)"
+            ),
         )
-        
-        if file_path:
-            try:
-                
-                # PLACEHOLDER: LOAD FILE HERE
-                logger.info(f"Selected file: {file_path}")
-                QMessageBox.information(
-                    self,
-                    "File Loading",
-                    f"File loading not yet implemented.\n\nSelected: {file_path}"
-                )
-                # In the future, you would do something like:
-                
-                # new_stack = AFMImageStack.load_afm_stack(file_path)
-                # self._replace_stack(new_stack)
+        if not file_path:
+            return
+        self._load_and_swap(file_path)
 
-            except Exception as e:
-                QMessageBox.critical(
-                    self,
-                    "Error Loading File",
-                    f"Failed to load file:\n{str(e)}"
-                )
-                logger.error(f"Failed to load file: {e}")
+    def _on_open_folder(self):
+        """Handle the Open Folder button click."""
+        folder_path = QFileDialog.getExistingDirectory(
+            self,
+            "Open AFM Data Folder",
+            "",
+            QFileDialog.ShowDirsOnly,
+        )
+        if not folder_path:
+            return
+        self._load_and_swap(folder_path)
+
+    def _load_and_swap(self, path_str: str):
+        """
+        Load an AFM stack from a file or folder and swap it into the viewer.
+
+        Parameters
+        ----------
+        path_str : str
+            Path to a file or folder supported by ``AFMImageStack.load_data``.
+
+        Returns
+        -------
+        None
+        """
+        path = Path(path_str)
+        # Cursor feedback for potentially slow loads
+        self.setCursor(Qt.WaitCursor)
+        try:
+            new_stack = AFMImageStack.load_data(path)
+        except Exception as e:
+            self.unsetCursor()
+            logger.exception(f"Failed to load AFM data from {path}")
+            QMessageBox.critical(
+                self,
+                "Error Loading File",
+                f"Failed to load '{path.name}':\n{e}",
+            )
+            return
+
+        try:
+            self._replace_stack(new_stack, source_path=path)
+        except Exception as e:
+            self.unsetCursor()
+            logger.exception("Failed to swap in the new stack")
+            QMessageBox.critical(
+                self,
+                "Error Swapping Stack",
+                f"Loaded the file but failed to update the viewer:\n{e}",
+            )
+            return
+        finally:
+            self.unsetCursor()
+
+        logger.info(f"Loaded new stack from {path}")
+
+    def _replace_stack(self, new_stack: AFMImageStack, source_path: Optional[Path] = None):
+        """
+        Swap in a new AFMImageStack and refresh all dependent GUI state.
+
+        Parameters
+        ----------
+        new_stack : AFMImageStack
+            The freshly loaded stack.
+        source_path : Path, optional
+            Path the stack was loaded from; stored for display/logging.
+
+        Returns
+        -------
+        None
+        """
+        # --- 1. Stop playback so a stale timer can't tick on the old array
+        if self._timer.isActive():
+            self._timer.stop()
+            self.controls.play_btn.setText("▶️ Play")
+
+        # --- 2. Swap the stack and re-derive raw / flat references
+        self.afm_stack = new_stack
+        if source_path is not None:
+            try:
+                self.afm_stack.file_path = source_path
+            except Exception:
+                pass  # harmless if the attribute is read-only
+
+        if "raw" in self.afm_stack.processed:
+            self._frames = self.afm_stack.processed["raw"]
+            self._flat = self.afm_stack.data.copy()
+            self._show_flat = True
+        else:
+            self._frames = self.afm_stack.data
+            self._flat = None
+            self._show_flat = False
+
+        # --- 3. Reset frame index and recompute z-ranges from scratch
+        self._idx = 0
+        self._zmin_raw, self._zmax_raw = compute_zscale_range(
+            self._frames, zmin=self.zmin, zmax=self.zmax
+        )
+        self._zperc_raw = float(np.percentile(self._frames, self._percentile_P))
+        if self._flat is not None:
+            self._zmin_flat, self._zmax_flat = compute_zscale_range(
+                self._flat, zmin=self.zmin, zmax=self.zmax
+            )
+            self._zperc_flat = float(
+                np.percentile(self._flat, self._percentile_P)
+            )
+        else:
+            self._zmin_flat, self._zmax_flat = self._zmin_raw, self._zmax_raw
+            self._zperc_flat = self._zperc_raw
+
+        # --- 4. Update viewer geometry (new stack may differ in size)
+        self.viewer.setMinimumSize(min(self.afm_stack.width, 256), 256)
+
+        # --- 5. Reset playback slider to new frame count
+        n_frames = self._frames.shape[0]
+        self.controls.slider.blockSignals(True)
+        self.controls.slider.setRange(0, max(0, n_frames - 1))
+        self.controls.slider.setTickInterval(max(1, n_frames // 10))
+        self.controls.slider.setValue(0)
+        self.controls.slider.blockSignals(False)
+
+        # --- 6. Sync spinboxes to the new raw range (no signals)
+        lo, hi = sorted((self._zmin_raw, self._zmax_raw))
+        self.zmin_spin.blockSignals(True)
+        self.zmax_spin.blockSignals(True)
+        self.zmin_spin.setValue(lo)
+        self.zmax_spin.setValue(hi)
+        self.zmin_spin.blockSignals(False)
+        self.zmax_spin.blockSignals(False)
+
+        # --- 7. Clear per-tab pipelines so the new stack starts fresh
+        for tab in (getattr(self, "processing_tab", None),
+                    getattr(self, "analysis_tab", None)):
+            if tab is None:
+                continue
+            tab.filter_list.clear()
+            self._tab_processing_steps[tab.tab_name] = []
+            if hasattr(tab, "pipeline_status_label"):
+                tab.pipeline_status_label.setText("Pipeline not applied")
+                tab.pipeline_status_label.setStyleSheet("color: #888;")
+            if hasattr(tab, "processing_time_label"):
+                tab.processing_time_label.setText("Last processing time: N/A")
+        self.processing_steps = []
+
+        # --- 8. Refresh histogram, viewer, exports, file info
+        self._draw_bars()
+        self._init_lines()
+        self._update_background_color()
+        self.show_frame(0)
+
+        # Enable interactions now that a real file is loaded
+        self._update_interaction_state()
+
+        # Default export radios back to raw (no processed data yet)
+        self.animated_raw_radio.setChecked(True)
+        self.data_raw_radio.setChecked(True)
+
+        self._update_file_info()
+
+    # ------------------------------------------------------------------
+    # Add / remove / clear pipeline steps
+    # ------------------------------------------------------------------
 
     def _on_add_pipeline_step(
         self, filter_list, status_label, tab_name="Processing"
     ):
         """Handle adding a new pipeline step to the given tab."""
+        if not self._has_real_data():
+            return
         available = self._get_available_filters()
         if not available:
             QMessageBox.information(
@@ -1073,6 +1315,8 @@ class MainWindow(QMainWindow):
         self, filter_list, status_label, tab_name="Processing"
     ):
         """Handle removing a pipeline step from the given tab."""
+        if not self._has_real_data():
+            return
         current_row = filter_list.currentRow()
         if current_row < 0:
             QMessageBox.information(
@@ -1098,6 +1342,8 @@ class MainWindow(QMainWindow):
         self, filter_list, status_label, tab_name="Processing"
     ):
         """Handle clearing all pipeline steps from the given tab."""
+        if not self._has_real_data():
+            return
         # Confirm with user
         reply = QMessageBox.question(
             self,
@@ -1106,7 +1352,7 @@ class MainWindow(QMainWindow):
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No
         )
-        
+
         if reply == QMessageBox.Yes:
             filter_list.clear()
             self._tab_processing_steps[tab_name] = []
@@ -1237,6 +1483,14 @@ class MainWindow(QMainWindow):
             If the processing pipeline fails.
 
         """
+        if not self._has_real_data():
+            QMessageBox.information(
+                self,
+                "No File",
+                "Load a file before applying filters.",
+            )
+            return
+
         import time
         start_time = time.time()
 
@@ -1312,10 +1566,10 @@ class MainWindow(QMainWindow):
         # Select processed for both GIF and data after filtering
         self.animated_processed_radio.setChecked(True)
         self.data_processed_radio.setChecked(True)
-        
+
         # Update file info
         self._update_file_info()
-        
+
         # Update pipeline status on the applied tab
         elapsed = time.time() - start_time
         if tab is not None:
@@ -1535,7 +1789,7 @@ class MainWindow(QMainWindow):
         # then update viewer
         self._update_background_color()
         self.show_frame(self._idx)
-        
+
         # Update file info
         self._update_file_info()
 
@@ -1606,6 +1860,12 @@ class MainWindow(QMainWindow):
         Exception
             If GIF export fails.
         """
+        if not self._has_real_data():
+            QMessageBox.information(
+                self, "No File", "Load a file before exporting."
+            )
+            return
+
         from playnano.io.gif_export import export_gif
 
         raw = self.animated_raw_radio.isChecked()
@@ -1657,6 +1917,12 @@ class MainWindow(QMainWindow):
         Exception
             If GIF export fails.
         """
+        if not self._has_real_data():
+            QMessageBox.information(
+                self, "No File", "Load a file before exporting."
+            )
+            return
+
         from playnano.io import video_export
         from playnano.io.gif_export import export_gif
         from playnano.io.image_sequence_export import (  # if you have this
@@ -1752,6 +2018,12 @@ class MainWindow(QMainWindow):
         Uses the "Export Raw" / "Export Processed" radio buttons to decide
         which data to write.
         """
+        if not self._has_real_data():
+            QMessageBox.information(
+                self, "No File", "Load a file before exporting."
+            )
+            return
+
         from playnano.io.export_data import export_bundles
 
         formats = []
@@ -1790,10 +2062,14 @@ class MainWindow(QMainWindow):
         """
         Enable/disable export-format controls based on processing state.
 
-        Disables processed-data options if no filters have been applied yet.
+        Disables processed-data options if no filters have been applied yet,
+        and disables everything if no real file is loaded.
         """
-        has_filtered = "raw" in self.afm_stack.processed and any(
-            key != "raw" for key in self.afm_stack.processed
+        has_real = self._has_real_data()
+        has_filtered = (
+            has_real
+            and "raw" in self.afm_stack.processed
+            and any(k != "raw" for k in self.afm_stack.processed)
         )
 
         # For animated export

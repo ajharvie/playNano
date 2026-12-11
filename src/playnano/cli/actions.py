@@ -281,8 +281,40 @@ def analyze_pipeline_mode(
         logger.error("Failed to write analysis HDF5: %s", e)
 
 
+def _make_placeholder_stack(n_frames: int = 1, size: int = 256):
+    """
+    Build a minimal AFMImageStack so the GUI can initialize before a file loads.
+
+    The GUI immediately replaces this via ``MainWindow._replace_stack()`` when
+    the user opens a real file from the File tab.
+
+    Parameters
+    ----------
+    n_frames : int, default=1
+        Number of placeholder frames.
+    size : int, default=256
+        Spatial size (square) of each placeholder frame.
+
+    Returns
+    -------
+    AFMImageStack
+        A valid but empty stack.
+    """
+    import numpy as np
+    from pathlib import Path
+
+    data = np.zeros((n_frames, size, size), dtype=np.float32)
+    return AFMImageStack(
+        data=data,
+        pixel_size_nm=1.0,
+        channel="height_trace",
+        file_path=Path(""),
+        frame_metadata=[{} for _ in range(n_frames)],
+    )
+
+
 def play_pipeline_mode(
-    input_file: str,
+    input_file: str | None,
     channel: str,
     processing_str: str | None,
     processing_file: str | None,
@@ -299,15 +331,17 @@ def play_pipeline_mode(
 
     Steps
     -----
-    1. Load the AFM stack from `input_file` and `channel`.
+    1. Load the AFM stack from `input_file` and `channel` (or create a
+       placeholder stack if `input_file` is None).
     2. Optionally apply a processing pipeline (inline or YAML/JSON).
     3. Display frames in a QT-based viewer with live filtering controls.
     4. Allow on-the-fly export to bundles or GIF via GUI.
 
     Parameters
     ----------
-    input_file : str
-        Path to the AFM input file.
+    input_file : str or None
+        Path to the AFM input file. If None, the GUI opens with no file
+        loaded, and the user can open one from the File tab.
     channel : str
         Data channel to display (e.g., "height_trace").
     processing_str : str or None
@@ -325,22 +359,28 @@ def play_pipeline_mode(
     zmax : str
         Maximum Z-value mapping (float or `"auto"`).
     cmap : str
-        Name of the colormap to use for visualisation  on launch (default=DEFAULT_CMAP).
-    fps : float
+        Name of the colormap to use for visualisation on launch
+        (default=DEFAULT_CMAP).
+    fps : float or None
         Initial frame rate for the GIF in frames per second (default=5.0).
 
     Returns
     -------
     None
     """
-    try:
-        afm_stack = AFMImageStack.load_data(input_file, channel=channel)
-    except Exception as e:
-        logger.error(f"Failed to load {input_file}. {e}")
-        raise LoadError(f"Failed to load {input_file}: {e}") from e
+    # --- 1. Load stack, or fall back to a placeholder if no file was given
+    if input_file is None:
+        logger.info("No input file provided; launching GUI with no file loaded.")
+        afm_stack = _make_placeholder_stack()
+    else:
+        try:
+            afm_stack = AFMImageStack.load_data(input_file, channel=channel)
+        except Exception as e:
+            logger.error(f"Failed to load {input_file}. {e}")
+            raise LoadError(f"Failed to load {input_file}: {e}") from e
 
+    # --- 2. Resolve FPS (unchanged for a real stack; skip for the placeholder)
     if fps is None:
-        # Determine fps from metadata
         frame_metadata = getattr(afm_stack, "frame_metadata", None)
         line_rate = None
         if (
@@ -355,11 +395,13 @@ def play_pipeline_mode(
         else:
             fps = line_rate / afm_stack.image_shape[0]
             logger.debug(
-                f"Computed fps from line_rate: {fps:.2f} (line_rate={line_rate}, image_shape={afm_stack.image_shape})"  # noqa
+                f"Computed fps from line_rate: {fps:.2f} "
+                f"(line_rate={line_rate}, image_shape={afm_stack.image_shape})"
             )
     else:
         logger.debug(f"Overriding data frame rate. FPS = {fps:.2f}.")
 
+    # --- 3. Parse processing steps (unchanged)
     if processing_file:
         steps_with_kwargs = parse_processing_file(processing_file)
     elif processing_str:
@@ -367,6 +409,7 @@ def play_pipeline_mode(
     else:
         steps_with_kwargs = []
 
+    # --- 4. Validate zmin/zmax (unchanged)
     if zmin != "auto":
         try:
             zmin = float(zmin)
@@ -383,6 +426,13 @@ def play_pipeline_mode(
                 "The value of zmax must be either a number or the string 'auto'."
             )
 
+    # --- 5. Fall back to a sensible default export name when no file was given
+    if output_name is None and input_file is not None:
+        from pathlib import Path as _Path
+        output_name = _Path(str(input_file)).stem
+    # If input_file is None, leave output_name as-is (None or user-provided);
+    # the GUI already handles an empty name when preparing output directories.
+
     gui_entry(
         afm_stack,
         output_dir=output_folder,
@@ -394,7 +444,6 @@ def play_pipeline_mode(
         cmap=cmap,
         fps=fps,
     )
-
 
 class Wizard:
     """

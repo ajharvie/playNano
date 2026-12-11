@@ -17,11 +17,15 @@ def handle_play(args: argparse.Namespace) -> None:
     """
     Handle the 'play' subcommand: feed arguments into the run_pipeline_mode function.
 
+    If `args.input_file` is None or empty, the GUI is launched with no file
+    loaded, and the user can open one from the File tab.
+
     Parameters
     ----------
     args : argparse.Namespace
         Must contain:
-        - input_file (str): path to AFM data
+        - input_file (str or None): path to AFM data; None launches the GUI
+          with no file loaded
         - channel (str)
         - processing_str (str or None)
         - processing_file (str or None)
@@ -38,7 +42,12 @@ def handle_play(args: argparse.Namespace) -> None:
     -------
     None
     """
-    if isinstance(args.input_file, str):
+    if args.input_file is None or (
+        isinstance(args.input_file, str) and not args.input_file.strip()
+    ):
+        # No file requested: launch the GUI in "empty" mode.
+        file_path = None
+    elif isinstance(args.input_file, str):
         raw_input = args.input_file.strip()
 
         # Check if known argument flags are embedded in the path
