@@ -1,0 +1,4 @@
+extra tabs - processing and analysis
+populate options from where?
+try to get drag-and-drop function working
+find where to bind file load button
