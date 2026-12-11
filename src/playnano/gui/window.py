@@ -347,8 +347,47 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(left_panel, 2)
 
         # ─── Right Panel ─────────────────────────────────────────────────────
+        right_panel = QWidget()
+        right_panel_layout = QVBoxLayout(right_panel)
+        right_panel_layout.setContentsMargins(0, 0, 0, 0)
+        right_panel_layout.setSpacing(6)
+        right_panel.setMinimumWidth(250)
+        right_panel.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+
+        # ── Z-Scale Histogram (always visible at the top) ────────────────────
+        hist_group = QGroupBox("Z-Scale Histogram")
+        hist_layout = QVBoxLayout(hist_group)
+        hist_layout.setContentsMargins(10, 25, 10, 10)
+        hist_group.setFixedHeight(150)
+
+        # Matplotlib canvas
+        hist_layout.addWidget(self.hist_canvas)
+
+        # Spinboxes beneath the canvas
+        spin_layout = QHBoxLayout()
+        spin_layout.addWidget(QLabel("zmin:"))
+        spin_layout.addWidget(self.zmin_spin)
+        spin_layout.addSpacing(10)
+        spin_layout.addWidget(QLabel("zmax:"))
+        spin_layout.addWidget(self.zmax_spin)
+        hist_layout.addLayout(spin_layout)
+
+        # Auto button on its own line, right-aligned
+        self.auto_btn = QPushButton("Auto")
+        self.auto_btn.setToolTip("Reset to automatic (1st/99th percentile) z-range")
+        hist_layout.addWidget(self.auto_btn, alignment=Qt.AlignRight)
+
+        hist_group.setLayout(hist_layout)
+
+        self.zmin_spin.setFixedWidth(80)
+        self.zmax_spin.setFixedWidth(80)
+        self.auto_btn.setFixedHeight(30)
+        self.auto_btn.setFixedWidth(60)
+
+        right_panel_layout.addWidget(hist_group)
+
+        # ── Tabs (below the histogram) ───────────────────────────────────────
         right_tabs = QTabWidget()
-        right_tabs.setMinimumWidth(250)
         right_tabs.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
 
         # ── File Tab ───────────────────────────────────────────────────────
@@ -454,37 +493,6 @@ class MainWindow(QMainWindow):
         animated_layout.addWidget(self.save_animated_btn)
         animated_group.setLayout(animated_layout)
 
-        # ── Group: Z-Scale Histogram ─────────────────────────────
-        hist_group = QGroupBox("Z-Scale Histogram")
-        hist_layout = QVBoxLayout(hist_group)
-        hist_layout.setContentsMargins(10, 25, 10, 10)
-        hist_group.setFixedHeight(150)
-
-        # Matplotlib canvas
-        hist_layout.addWidget(self.hist_canvas)
-
-        # Spinboxes beneath the canvas
-        spin_layout = QHBoxLayout()
-        spin_layout.addWidget(QLabel("zmin:"))
-        spin_layout.addWidget(self.zmin_spin)
-        spin_layout.addSpacing(10)
-        spin_layout.addWidget(QLabel("zmax:"))
-        spin_layout.addWidget(self.zmax_spin)
-        hist_layout.addLayout(spin_layout)
-
-        # Auto button on its own line, right-aligned
-        self.auto_btn = QPushButton("Auto")
-        self.auto_btn.setToolTip("Reset to automatic (1st/99th percentile) z-range")
-        hist_layout.addWidget(self.auto_btn, alignment=Qt.AlignRight)
-
-        hist_group.setLayout(hist_layout)
-        export_layout.addWidget(hist_group)
-
-        self.zmin_spin.setFixedWidth(80)
-        self.zmax_spin.setFixedWidth(80)
-        self.auto_btn.setFixedHeight(30)
-        self.auto_btn.setFixedWidth(60)
-
         # ── Group:Colour map selector ─────────────────────────────
         color_group = QGroupBox("Colour map selector")
         color_layout = QVBoxLayout(color_group)
@@ -537,14 +545,18 @@ class MainWindow(QMainWindow):
         data_layout.addWidget(self.export_btn)
         data_group.setLayout(data_layout)
 
-        # ── Add to right tab layout ──────────────────────────────────────────
+        # ── Add to export tab layout ─────────────────────────────────────────
         export_layout.addWidget(animated_group)
         export_layout.addSpacing(10)
         export_layout.addWidget(data_group)
         export_layout.addStretch(1)
 
         right_tabs.addTab(export_tab, "Export")
-        main_layout.addWidget(right_tabs, 1)
+
+        # Add the tabs to the right panel, below the histogram
+        right_panel_layout.addWidget(right_tabs, 1)
+
+        main_layout.addWidget(right_panel, 1)
 
         self.setCentralWidget(container)
 
